@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<script>
+/* 학생 화면 (GitHub Pages) : google.script.run 대신 Apps Script 웹앱(doPost)으로 보낸다. 학생 자료는 구글로 바로 간다 */
+window.__API_URL = "https://script.google.com/macros/s/AKfycby4oBJTpQ_T8Lh6-BHl729ZYtKdTHxVIfQIdhfXo6jxH9MllSDvsYOYJz9B-6T1qMua1g/exec";
+window.__STATIC_SITE = true;
+/* 다른 사이트 안(iframe)에 넣어 속이지 못하게 : 바깥이 이 사이트가 아니면 화면을 감춘다 (GitHub Pages 는 머리글을 못 정해서 여기서) */
+(function () {
+  var framed = true; try { framed = window.top !== window.self && window.top.location.origin !== location.origin; } catch (e) { framed = true; }
+  if (framed) document.documentElement.style.display = 'none';
+})();
+/* 우리 반 학생 앱에서 연 링크 : 주소의 #sso=… 를 화면에 넘기고 주소에서는 바로 지운다 (# 뒤라 서버에 가지 않고, 기록 · 공유에 남지 않게) */
+(function () {
+  try {
+    var m = /[#&]sso=([A-Za-z0-9._-]{20,400})/.exec(location.hash);
+    var h = /[#&]h=([0-9]{4,10})(?:&|$)/.exec(location.hash);   // 이름 보호를 켠 학년 : 내 학번 (화면에만 쓴다. # 뒤라 서버에 가지 않는다)
+    if (m) { window.__SSO = m[1]; if (h) window.__HAK = h[1]; history.replaceState(null, '', location.pathname + location.search); }
+  } catch (e) { /* 오래된 브라우저 */ }
+})();
+/* 에세이 추가 시간 QR : 주소의 ?x= (학생이 찍은 QR), ?qrd= (QR 화면) 를 Apps Script 화면과 똑같이 넘긴다 */
+(function () {
+  try {
+    var p = new URLSearchParams(location.search);
+    var x = String(p.get('x') || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 20), d = String(p.get('qrd') || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 64);
+    if (x || d) { window.__QRX = x; window.__QRD = d; }
+  } catch (e) { /* 오래된 브라우저 */ }
+})();
+(function () {
+  function send(fn, args) {
+    return fetch(window.__API_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: fn, args: args }) })
+      .then(function (r) {
+        return r.text().then(function (t) {
+          try { return JSON.parse(t); } catch (e) { throw new Error('서버 오류 : 응답을 읽지 못했습니다 (' + r.status + '). 잠시 뒤에 다시 하세요.'); }
+        });
+      }, function (e) { throw new Error('네트워크 연결이 끊겨 서버에 닿지 못했습니다. (NetworkError) ' + ((e && e.message) || '')); });
+  }
+  function runner(h) {
+    return new Proxy({}, { get: function (_, k) {
+      if (typeof k !== 'string' || k === 'then') return undefined;
+      if (k === 'withSuccessHandler') return function (f) { return runner(Object.assign({}, h, { ok: f })); };
+      if (k === 'withFailureHandler') return function (f) { return runner(Object.assign({}, h, { fail: f })); };
+      if (k === 'withUserObject') return function (u) { return runner(Object.assign({}, h, { user: u })); };
+      return function () {
+        var args = Array.prototype.slice.call(arguments);
+        send(k, args).then(function (o) {
+          if (o && o.ok) { if (h.ok) h.ok(o.value, h.user); }
+          else if (h.fail) h.fail(new Error((o && o.error) || '알 수 없는 오류가 났습니다.'), h.user);
+        }, function (e) { if (h.fail) h.fail(e, h.user); });
+      };
+    } });
+  }
+  window.google = { script: { get run() { return runner({}); } } };
+})();
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- 수행평가 앱의 학생 첫 화면 (2026-12-31). 한 번 로그인하고 내 수행평가를 고른다. 학생 화면 주소(GitHub Pages)에만 올린다 (build-site.js).
+     서버로는 { t: 'app', fn, args } 를 보낸다 (apps/assess/Main.gs 의 appFns_). 고른 종류의 화면에는 세션 표만 넘긴다 (sessionStorage 'assess-go', 받은 화면이 바로 지운다) -->
+<!-- F12(개발자 도구) · 소스 보기 막기 : 에세이 · 실험 · 학업 관리와 같은 글 -->
+<script>
+(function () {
+  function devKey(ev) {
+    var c = ev.code || '', n = ev.keyCode;
+    if (c === 'F12' || ev.key === 'F12' || n === 123) return 'F12';
+    if (!ev.ctrlKey && !ev.metaKey) return '';
+    if (ev.shiftKey || (ev.metaKey && ev.altKey)) return /^Key[IJCKE]$/.test(c) || (!c && /^(73|74|67|75|69)$/.test(String(n))) || (ev.altKey && c === 'KeyU') ? '도구' : '';
+    return ev.altKey ? '' : c === 'KeyU' || (!c && n === 85) ? '소스' : c === 'KeyS' || (!c && n === 83) ? '저장' : '';
+  }
+  window.addEventListener('keydown', function (ev) {
+    var k = devKey(ev);
+    if (!k) return;
+    ev.preventDefault();
+    if (k !== '저장') ev.stopImmediatePropagation();
+  }, true);
+  if (window.console) console.log('%c멈추세요', 'font-size:28px;font-weight:700;color:#b3261e', '\n남이 알려 준 글을 여기에 붙여 넣으면 내 정보가 새어 나갈 수 있습니다.');
+})();
+</script>
+<title>수행평가</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<meta name="theme-color" content="#F8F7FC">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="수행평가">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root { --paper: #F8F7FC; --sheet: #FFFFFF; --ink: #292535; --muted: #716C80; --line: #E4DFEE; --line-strong: #CBC2DD; --blue: #6B4BA6; --blue-soft: #EDE7FA; --red: #B3322A; --green: #2E7D4F; --green-soft: #E7F2EB; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.6 'IBM Plex Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', sans-serif; word-break: keep-all; overflow-wrap: anywhere; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 18px; border: 1px solid var(--line-strong); border-radius: 14px; background: #fff; font-weight: 600; cursor: pointer; }
+.btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 700; }
+.btn.ghost { border-color: transparent; background: none; color: var(--muted); padding: 0 10px; min-height: 44px; }
+.btn:disabled { opacity: .5; cursor: default; }
+.login { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; }
+.box { width: 100%; max-width: 380px; }
+.sub { color: var(--muted); font-size: 14px; min-height: 22px; }
+.login h1 { font-size: 28px; line-height: 1.3; margin: 2px 0 20px; }
+.login label { display: block; font-weight: 500; margin: 14px 0 6px; }
+.input { width: 100%; min-height: 50px; padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: #fff; font-size: 17px; }
+.login .btn { width: 100%; margin-top: 20px; }
+.login .btn.ghost { margin-top: 6px; }
+.err { color: var(--red); font-size: 15px; margin-top: 12px; min-height: 24px; }
+.foot { margin-top: 24px; font-size: 13px; color: var(--muted); text-align: center; }
+.foot a { color: inherit; display: inline-block; padding: 8px; }
+header { max-width: 680px; margin: 0 auto; padding: 14px 16px 0; padding-top: calc(14px + env(safe-area-inset-top)); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+header .who { flex: 1; min-width: 0; font-size: 15px; color: var(--muted); }
+main { max-width: 680px; margin: 0 auto; padding: 6px 16px 40px; }
+main h1 { font-size: 26px; line-height: 1.3; margin: 8px 0 16px; }
+.card { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 96px; margin: 0 0 12px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 20px; background: var(--sheet); text-align: left; cursor: pointer; box-shadow: 0 1px 2px rgba(41, 37, 53, .04); }
+.card:hover { border-color: #B9A6E3; }
+.card.now { border-color: var(--green); border-width: 2px; padding: 15px 17px; }
+.card .ic { flex: none; width: 52px; height: 52px; border-radius: 16px; background: var(--blue-soft); color: var(--blue); display: grid; place-items: center; }
+.card .tx { flex: 1; min-width: 0; display: block; }
+.card b { display: block; font-size: 19px; line-height: 1.35; }
+.card .what { display: block; color: var(--muted); font-size: 15px; }
+.card .st { display: inline-block; margin-top: 6px; padding: 2px 12px; border-radius: 999px; background: #F1EFF6; color: var(--muted); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.card.now .st { background: var(--green-soft); color: var(--green); }
+.card .go { flex: none; color: var(--line-strong); }
+.none { padding: 40px 20px; border: 1px solid var(--line); border-radius: 20px; background: var(--sheet); text-align: center; color: var(--muted); }
+.none b { display: block; color: var(--ink); font-size: 18px; margin-bottom: 4px; }
+.wait { min-height: 60vh; display: grid; place-items: center; color: var(--muted); }
+.toast { position: fixed; left: 50%; width: max-content; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: calc(100vw - 32px); padding: 12px 20px; border-radius: 14px; background: var(--ink); color: #fff; font-size: 15px; z-index: 5; }
+</style>
+</head>
+<body>
+<div id="app"><div class="wait" role="status">불러오는 중…</div></div>
+<script>
+(function () {
+  'use strict';
+  var ME = null, LIST = [], GOT = 0, timer = null, tick = null, SCREEN = 0;   // ME = { auths, hak, id, name } : 이 화면 메모리에만
+  var ICON = {
+    essay: 'M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4M13.5 6.5l4 4', experiment: 'M9 3h6M10 3v6l-5.4 9.3A1.8 1.8 0 0 0 6.200 21h11.600a1.800 1.800 0 0 0 1.600-2.700L14 9V3M7.500 15h9',
+    other: 'M6 3h9l4 4v14H6ZM15 3v4h4M9 12h7M9 16h7'
+  };
+
+  function el(tag, at) {
+    var n = document.createElement(tag);
+    Object.keys(at || {}).forEach(function (k) {
+      if (at[k] === null || at[k] === undefined || at[k] === false) return;
+      if (k === 'text') n.textContent = at[k]; else if (k.slice(0, 2) === 'on') n.addEventListener(k.slice(2), at[k]); else n.setAttribute(k, at[k]);
+    });
+    for (var i = 2; i < arguments.length; i++) { var c = arguments[i]; (Array.isArray(c) ? c : [c]).forEach(function (x) { if (x) n.appendChild(typeof x === 'string' ? document.createTextNode(x) : x); }); }
+    return n;
+  }
+  function svg(d, size) {
+    var NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', size); s.setAttribute('height', size); s.setAttribute('aria-hidden', 'true');
+    p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', 'currentColor'); p.setAttribute('stroke-width', '1.8'); p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round');
+    s.appendChild(p);
+    return s;
+  }
+  /** 화면 하나를 그린다. 앞 화면의 타이머를 끊고, 늦게 오는 답을 가릴 번호를 돌려준다 */
+  function draw() {
+    clearTimeout(timer); clearInterval(tick);
+    var old = document.querySelector('.toast'); if (old) old.remove();
+    var app = document.getElementById('app'); app.textContent = '';
+    for (var i = 0; i < arguments.length; i++) app.appendChild(arguments[i]);
+    window.scrollTo(0, 0);
+    return ++SCREEN;
+  }
+  function toast(text) { var t = el('div', { class: 'toast', role: 'status', text: text }); document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2800); }
+  function waiting(text) { return draw(el('div', { class: 'wait', role: 'status', text: text || '불러오는 중…' })); }
+
+  function call(fn) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return fetch(window.__API_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ t: 'app', fn: fn, args: args }) })
+      .then(function (r) { return r.text(); }, function () { throw new Error('인터넷 연결을 확인하고 다시 하세요.'); })
+      .then(function (t) {
+        var o; try { o = JSON.parse(t); } catch (e) { throw new Error('서버가 바쁩니다. 잠시 뒤에 다시 하세요.'); }
+        if (o && o.ok) return o.value;
+        throw new Error(String((o && o.error) || '알 수 없는 오류가 났습니다.').replace(/^(Error|Exception):\s*/, '').replace(/^BUSY:\s*/, ''));
+      });
+  }
+  function sha256(text) {
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)).then(function (buf) {
+      return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+    });
+  }
+
+  /* 로그인 결과나 목록을 받았다. 이름 보호를 켠 학년에는 서버가 이름 · 학번 대신 토큰을 준다 → 내가 넣은 학번으로 보인다 */
+  function take(r) {
+    var tok = /^S-/.test(r.username || '');
+    ME.id = tok ? ME.hak || '' : r.username;
+    ME.name = tok || /^@/.test(r.name || '') ? '' : r.name;
+    LIST = r.list || [];
+    GOT = Date.now();
+  }
+  function who() { return ME.name ? ME.id + ' ' + ME.name : ME.id ? '학번 ' + ME.id : ''; }
+
+  /* ───────── 로그인 ───────── */
+  function login(msg) {
+    ME = null; LIST = [];
+    var sub = el('div', { class: 'sub' }), err = el('div', { class: 'err', role: 'alert', text: msg || '' });
+    var id = el('input', { class: 'input', id: 'lg-id', inputmode: 'numeric', autocomplete: 'username', maxlength: '20' });
+    var pw = el('input', { class: 'input', id: 'lg-pw', type: 'password', autocomplete: 'current-password', maxlength: '60' });
+    var btn = el('button', { class: 'btn primary', type: 'submit', text: '로그인' });
+    var at = draw(el('div', { class: 'login' }, el('form', { class: 'box', onsubmit: function (ev) {
+      ev.preventDefault();
+      var sid = id.value.trim();
+      if (!sid) { err.textContent = '학번을 입력하세요.'; id.focus(); return; }
+      if (!pw.value) { err.textContent = '비밀번호를 입력하세요.'; pw.focus(); return; }
+      btn.disabled = true; btn.textContent = '들어가는 중…'; err.textContent = '';
+      sha256(pw.value).then(function (h) { return call('apiLogin', sid, h); }).then(function (r) {
+        ME = { auths: r.auths, hak: /^\d{4,10}$/.test(sid) ? sid : '' };
+        take(r);
+        if (r.needsPasswordChange) password(true); else home(true);
+      }).catch(function (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = '로그인'; });
+    } },
+      sub, el('h1', { text: '수행평가' }),
+      el('label', { for: 'lg-id', text: '학번' }), id, el('label', { for: 'lg-pw', text: '비밀번호' }), pw, btn, err,
+      el('div', { class: 'foot' }, el('a', { href: 'https://ark001-lgtm.github.io/uriban/privacy/', target: '_blank', rel: 'noopener', text: '개인정보 처리방침' })))));
+    call('apiInfo').then(function (i) { if (at === SCREEN) sub.textContent = [i.year ? i.year + '학년도' : '', i.semester ? i.semester + '학기' : ''].filter(Boolean).join(' '); }).catch(function () { /* 로그인할 때 알린다 */ });
+  }
+  function logout() {
+    var old = ME;
+    login('');
+    if (old) call('apiLogout', old.auths).catch(function () { /* 여섯 시간 뒤 저절로 끝난다 */ });
+  }
+  function lost(e) {
+    if (/^AUTH:/.test(e.message)) { login(e.message.slice(5).trim()); return true; }
+    return false;
+  }
+
+  /* ───────── 비밀번호 바꾸기 (계정은 하나 : 학업 관리 · 우리 반도 같은 비밀번호) ───────── */
+  function password(forced) {
+    var err = el('div', { class: 'err', role: 'alert' }), a = el('input', { class: 'input', id: 'pw1', type: 'password', autocomplete: 'new-password', maxlength: '60' }),
+      b = el('input', { class: 'input', id: 'pw2', type: 'password', autocomplete: 'new-password', maxlength: '60' }), btn = el('button', { class: 'btn primary', type: 'submit', text: '비밀번호 바꾸기' });
+    draw(el('div', { class: 'login' }, el('form', { class: 'box', onsubmit: function (ev) {
+      ev.preventDefault();
+      if (a.value.length < 4) { err.textContent = '비밀번호는 4자 이상으로 정하세요.'; a.focus(); return; }
+      if (a.value === '1234') { err.textContent = '처음 비밀번호(1234)는 쓸 수 없습니다.'; a.focus(); return; }
+      if (a.value !== b.value) { err.textContent = '두 비밀번호가 서로 다릅니다.'; b.focus(); return; }
+      btn.disabled = true; err.textContent = '';
+      sha256(a.value).then(function (h) { return call('apiChangePassword', ME.auths, h); }).then(function () { home(forced); toast('비밀번호를 바꿨습니다.'); })
+        .catch(function (e) { if (!lost(e)) { err.textContent = e.message; btn.disabled = false; } });
+    } },
+      el('div', { class: 'sub', text: who() }), el('h1', { text: '비밀번호 바꾸기' }),
+      forced ? el('div', { class: 'sub', text: '처음 로그인했습니다. 앞으로 쓸 비밀번호를 정하세요.' }) : null,
+      el('label', { for: 'pw1', text: '새 비밀번호' }), a, el('label', { for: 'pw2', text: '새 비밀번호 확인' }), b, btn, err,
+      el('button', { class: 'btn ghost', type: 'button', text: forced ? '로그아웃' : '취소', onclick: function () { if (forced) logout(); else home(false); } }))));
+  }
+
+  /* ───────── 내 수행평가 ───────── */
+  function leftText(ms) {
+    var s = Math.max(0, Math.round(ms / 1000));
+    return s >= 3600 ? Math.floor(s / 3600) + '시간 ' + Math.floor(s % 3600 / 60) + '분 남음' : s >= 60 ? Math.floor(s / 60) + '분 남음' : s + '초 남음';
+  }
+  /** first : 방금 들어왔다 → 하나뿐이면 바로 그 화면으로 */
+  function home(first) {
+    if (first && LIST.length === 1) { open(LIST[0], true); return; }
+    var main = el('main', {}, el('h1', { text: '내 수행평가' }));
+    if (!LIST.length) main.appendChild(el('div', { class: 'none' }, el('b', { text: '이번 학기 수행평가가 없습니다' }), '선생님께 수강과목을 확인하세요.'));
+    var lines = LIST.map(function (x) {
+      var st = el('span', { class: 'st' }), card = el('button', { class: 'card', type: 'button', onclick: function () { open(x, false); } },
+        el('span', { class: 'ic' }, svg(ICON[x.kind] || ICON.other, 28)),
+        el('span', { class: 'tx' }, el('b', { text: x.subject + ' ' + x.name }), x.title ? el('span', { class: 'what', text: x.title }) : null, st),
+        el('span', { class: 'go' }, svg('M9 5l7 7-7 7', 24)));
+      main.appendChild(card);
+      return function () {
+        var left = x.open ? x.left - (Date.now() - GOT) : 0;
+        card.className = 'card' + (left > 0 ? ' now' : '');
+        st.textContent = left > 0 ? '지금 작성 시간 · ' + leftText(left) : '작성 시간이 아닙니다';
+      };
+    });
+    var at = draw(el('header', {}, el('div', { class: 'who', text: who() }),
+      el('button', { class: 'btn ghost', type: 'button', text: '비밀번호', onclick: function () { password(false); } }),
+      el('button', { class: 'btn ghost', type: 'button', text: '로그아웃', onclick: logout })), main);
+    var paint = function () { lines.forEach(function (f) { f(); }); };
+    paint();
+    tick = setInterval(paint, 1000);
+    var again = function () { clearTimeout(timer); timer = setTimeout(check, 15000 + Math.random() * 10000); };   // 선생님이 작성 시간을 열면 저절로 바뀐다 (여럿이 한꺼번에 묻지 않게 조금씩 흩는다)
+    var check = function () {
+      if (document.visibilityState === 'hidden') { again(); return; }
+      call('apiMine', ME.auths).then(function (r) { if (at === SCREEN) { take(r); home(false); } }, function (e) { if (at === SCREEN && !lost(e)) again(); });
+    };
+    again();
+    home.check = function () { if (at === SCREEN && Date.now() - GOT > 5000) check(); };
+  }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && home.check) home.check(); });
+
+  /** 고른 수행평가의 화면으로. 세션 표만 넘긴다 (받은 화면이 바로 지운다) */
+  function open(x, solo) {
+    var auth = ME.auths[x.kind], go = { kind: x.kind, key: x.key, pick: LIST.filter(function (y) { return y.kind === x.kind; }).length > 1, solo: !!solo, hak: ME.hak, t: Date.now(), auths: ME.auths,
+      auth: { role: 'student', username: ME.id, name: ME.name || ME.id, token: auth.token, test: false, needsPasswordChange: false } };
+    if (/^\d/.test(ME.id) && !ME.name) go.auth.name = ME.id;
+    try { sessionStorage.setItem('assess-go', JSON.stringify(go)); } catch (e) { toast('이 브라우저에서는 열 수 없습니다. 시크릿 창이면 보통 창에서 여세요.'); return; }
+    ME = null;   // 나가면서 '돌아오기'를 적지 않게
+    waiting('여는 중…');
+    if (solo) location.replace('./' + x.kind + '/'); else location.assign('./' + x.kind + '/');
+  }
+
+  /* 새로 고침 · 뒤로 가기 : 방금(1분 안) 떠난 화면이면 다시 로그인하지 않는다. 세션 표만, 이 탭에만 적고, 읽으면 바로 지운다 */
+  window.addEventListener('pagehide', function () {
+    if (ME && ME.auths) try { sessionStorage.setItem('assess-back', JSON.stringify({ auths: ME.auths, hak: ME.hak, t: Date.now() })); } catch (e) { /* 다시 로그인하면 된다 */ }
+  });
+  function back() {
+    var b = null;
+    try { b = JSON.parse(sessionStorage.getItem('assess-back') || 'null'); sessionStorage.removeItem('assess-back'); } catch (e) { b = null; }
+    return b && b.auths && Date.now() - b.t < 60000 ? b : null;
+  }
+  function start() {
+    var sso = window.__SSO, b = back();
+    window.__SSO = null;
+    if (sso) {   // 우리 반 학생 앱에서 연 링크
+      waiting('들어가는 중…');
+      call('apiSso', sso).then(function (r) { ME = { auths: r.auths, hak: window.__HAK || '' }; take(r); home(true); }, function (e) { login(e.message); });
+      return;
+    }
+    if (!b) { login(''); return; }
+    waiting();
+    ME = { auths: b.auths, hak: b.hak || '' };
+    call('apiMine', b.auths).then(function (r) { take(r); home(!b.list); }, function (e) { login(/^AUTH:/.test(e.message) ? '' : e.message); });
+  }
+  /* 뒤로 가기로 되살아난 화면(bfcache)은 처음부터 다시 */
+  window.addEventListener('pageshow', function (ev) { if (ev.persisted) start(); });
+  start();
+})();
+</script>
+</body>
+</html>
